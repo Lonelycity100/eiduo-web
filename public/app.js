@@ -24,6 +24,12 @@ const emptyEl = $('empty');
 const emptyTitleEl = $('emptyTitle');
 const emptyTextEl = $('emptyText');
 const toastEl = $('toast');
+const disclaimerModal = $('disclaimerModal');
+const disclaimerAgreeBtn = $('disclaimerAgreeBtn');
+const disclaimerDeclineBtn = $('disclaimerDeclineBtn');
+const disclaimerCloseBtn = $('disclaimerCloseBtn');
+const disclaimerWarn = $('disclaimerWarn');
+const openDisclaimerBtn = $('openDisclaimerBtn');
 
 const MAX_TICKETS = 50;
 const CONCURRENCY = 3;
@@ -36,6 +42,8 @@ const EMPTY_DEFAULT = {
 };
 
 const PRECOMPUTE_KEY = 'eiduo.precomputeTotal';
+const DISCLAIMER_KEY = 'eiduo.disclaimerAccepted';
+const DISCLAIMER_VERSION = '1';
 
 const state = {
     running: false,
@@ -46,6 +54,9 @@ const state = {
 };
 
 let preferredSubject = '';
+let disclaimerAgreed = false;
+let disclaimerReviewMode = false;
+let lastFocusedBeforeModal = null;
 
 /* ---------------- 工具 ---------------- */
 
@@ -662,6 +673,7 @@ function resetResults() {
 
 async function startQuery() {
     if (state.running) return;
+    if (!disclaimerAgreed || !disclaimerModal.hidden) return;
 
     const examId = examIdInput.value.trim();
     if (examId && !EXAM_ID_RE.test(examId)) {
@@ -950,7 +962,102 @@ precomputeToggle.addEventListener('change', () => {
     }
 });
 
+/* ---------------- 免责声明弹窗 ---------------- */
+
+function hasAcceptedDisclaimer() {
+    try {
+        return localStorage.getItem(DISCLAIMER_KEY) === DISCLAIMER_VERSION;
+    } catch {
+        return false;
+    }
+}
+
+function saveDisclaimerAccepted() {
+    try {
+        localStorage.setItem(DISCLAIMER_KEY, DISCLAIMER_VERSION);
+    } catch {
+        /* 本地存储不可用时仅本次页面生效 */
+    }
+}
+
+function modalFocusables() {
+    return Array.from(disclaimerModal.querySelectorAll('button'))
+        .filter(button => !button.hidden && !button.disabled);
+}
+
+function openDisclaimer(review) {
+    disclaimerReviewMode = !!review;
+    const active = document.activeElement;
+    lastFocusedBeforeModal = active instanceof HTMLElement && active !== document.body
+        ? active
+        : (disclaimerReviewMode ? openDisclaimerBtn : null);
+    disclaimerWarn.hidden = true;
+    disclaimerAgreeBtn.hidden = disclaimerReviewMode;
+    disclaimerDeclineBtn.hidden = disclaimerReviewMode;
+    disclaimerCloseBtn.hidden = !disclaimerReviewMode;
+    disclaimerModal.hidden = false;
+    document.body.classList.add('modal-open');
+    (disclaimerReviewMode ? disclaimerCloseBtn : disclaimerAgreeBtn).focus();
+}
+
+function closeDisclaimer() {
+    if (!disclaimerReviewMode) return;
+    disclaimerModal.hidden = true;
+    document.body.classList.remove('modal-open');
+    if (lastFocusedBeforeModal && document.contains(lastFocusedBeforeModal)) {
+        lastFocusedBeforeModal.focus();
+    }
+    lastFocusedBeforeModal = null;
+}
+
+disclaimerAgreeBtn.addEventListener('click', () => {
+    disclaimerAgreed = true;
+    saveDisclaimerAccepted();
+    disclaimerReviewMode = true;
+    closeDisclaimer();
+});
+
+disclaimerDeclineBtn.addEventListener('click', () => {
+    disclaimerWarn.hidden = false;
+    disclaimerWarn.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+});
+
+disclaimerCloseBtn.addEventListener('click', closeDisclaimer);
+
+openDisclaimerBtn.addEventListener('click', () => openDisclaimer(true));
+
+disclaimerModal.addEventListener('click', event => {
+    if (event.target === disclaimerModal) closeDisclaimer();
+});
+
+disclaimerModal.addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+        event.preventDefault();
+        closeDisclaimer();
+        return;
+    }
+    if (event.key !== 'Tab') return;
+
+    const focusables = modalFocusables();
+    if (!focusables.length) return;
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const active = document.activeElement;
+
+    if (event.shiftKey) {
+        if (active === first || !disclaimerModal.contains(active)) {
+            event.preventDefault();
+            last.focus();
+        }
+    } else if (active === last || !disclaimerModal.contains(active)) {
+        event.preventDefault();
+        first.focus();
+    }
+});
+
 /* 初始化 */
+disclaimerAgreed = hasAcceptedDisclaimer();
+if (!disclaimerAgreed) openDisclaimer(false);
 state.precompute = readPrecomputePref();
 precomputeToggle.checked = state.precompute;
 resetSubjectOptions();
