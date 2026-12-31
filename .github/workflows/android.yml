@@ -119,11 +119,71 @@ jobs:
           cp android/app/build/outputs/apk/release/app-armeabi-v7a-release.apk dist/eiduo-armeabi-v7a.apk
           ls -lh dist
 
+      - name: Package PC version
+        run: |
+          set -euo pipefail
+          STAGE_ROOT="$(mktemp -d)"
+          STAGE="$STAGE_ROOT/eiduo-web"
+          mkdir -p "$STAGE/public"
+          cp server.js start.bat README.md "$STAGE/"
+          cp public/index.html public/app.js public/style.css public/favicon.svg "$STAGE/public/"
+          printf '\xEF\xBB\xBF' > "$STAGE/README.txt"
+          cat >> "$STAGE/README.txt" <<'EOF'
+          爱多分 · 准考证号查成绩（电脑版）
+
+          使用步骤
+          1. 先安装 Node.js 18 或更高版本：https://nodejs.org/
+          2. Windows 双击 start.bat；macOS / Linux 在本目录打开终端执行：node server.js
+          3. 浏览器会自动打开 http://127.0.0.1:8787，保持命令行窗口开启；按 Ctrl+C 停止服务。
+          4. 端口被占用时，先设置环境变量 PORT 再启动（如 Windows：set PORT=8788 然后 node server.js）。
+
+          说明
+          - 无需 npm install，项目零依赖。
+          - 服务只监听 127.0.0.1，不保存准考证号，也不写入日志。
+          - 更新版本：下载最新的 eiduo-web-pc.zip 解压覆盖即可。
+          - 详细说明见同目录 README.md 或项目主页。
+
+          免责声明
+          本项目为非官方开源工具，与爱多分官方及其关联方无关，仅供学习交流与个人成绩查询使用。
+          请勿用于商业用途、批量抓取或侵犯他人隐私；使用本工具产生的一切后果由使用者自行承担。
+          EOF
+          mkdir -p dist
+          (cd "$STAGE_ROOT" && zip -r -q "$GITHUB_WORKSPACE/dist/eiduo-web-pc.zip" eiduo-web)
+          unzip -l dist/eiduo-web-pc.zip
+
+          # 冒烟测试：解压后直接启动电脑版并访问页面
+          TEST_DIR="$(mktemp -d)"
+          unzip -q dist/eiduo-web-pc.zip -d "$TEST_DIR"
+          (cd "$TEST_DIR/eiduo-web" && NO_OPEN=1 PORT=18787 node server.js >/tmp/eiduo-pc-smoke.log 2>&1) &
+          SMOKE_PID=$!
+          ok=0
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:18787/ -o /tmp/eiduo-pc-index.html \
+              && curl -fsS http://127.0.0.1:18787/app.js -o /dev/null \
+              && curl -fsS http://127.0.0.1:18787/style.css -o /dev/null; then
+              ok=1
+              break
+            fi
+            sleep 0.3
+          done
+          kill "$SMOKE_PID" 2>/dev/null || true
+          wait "$SMOKE_PID" 2>/dev/null || true
+          if [ "$ok" != "1" ]; then
+            cat /tmp/eiduo-pc-smoke.log || true
+            echo "::error::电脑版压缩包冒烟测试失败"
+            exit 1
+          fi
+          grep -q "准考证号查成绩" /tmp/eiduo-pc-index.html
+          grep -q "免责声明" /tmp/eiduo-pc-index.html
+          echo "PC package smoke test OK"
+
       - name: Upload workflow artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: eiduo-apk-${{ github.run_number }}
-          path: dist/*.apk
+          name: eiduo-${{ github.run_number }}
+          path: |
+            dist/*.apk
+            dist/eiduo-web-pc.zip
           if-no-files-found: error
           retention-days: 90
 
@@ -136,16 +196,23 @@ jobs:
           NOTES=$(cat <<EOF
           自动构建 #${RUN_NUMBER}（提交 ${GITHUB_SHA::7}，$(date -u '+%Y-%m-%d %H:%M UTC')）
 
+          **电脑版**
+          - 下载 **eiduo-web-pc.zip**，解压后双击 start.bat（需先安装 Node.js 18+；macOS / Linux 运行 node server.js）
+
+          **Android 手机版**
           - 绝大多数手机下载 **eiduo-arm64-v8a.apk**
           - 较老的 32 位手机下载 **eiduo-armeabi-v7a.apk**
           - 已安装过旧版的，直接下载新包覆盖安装即可，无需卸载
           - 每次构建的签名和包名保持不变，版本号自动递增
+
+          本项目为非官方开源工具，与爱多分官方及其关联方无关，仅供学习交流与个人成绩查询使用；请勿用于商业用途、批量抓取或侵犯他人隐私，使用后果自负。
           EOF
           )
+          ASSETS="dist/eiduo-arm64-v8a.apk dist/eiduo-armeabi-v7a.apk dist/eiduo-web-pc.zip"
           if gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release edit latest --repo "$GITHUB_REPOSITORY" --title "最新构建" --notes "$NOTES"
-            gh release upload latest dist/eiduo-arm64-v8a.apk dist/eiduo-armeabi-v7a.apk --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload latest $ASSETS --repo "$GITHUB_REPOSITORY" --clobber
           else
-            gh release create latest dist/eiduo-arm64-v8a.apk dist/eiduo-armeabi-v7a.apk \
+            gh release create latest $ASSETS \
               --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "最新构建" --notes "$NOTES"
           fi

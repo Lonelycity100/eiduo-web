@@ -18,6 +18,9 @@
 > [!NOTE]
 > **AI 生成声明**：本项目的代码、文档、截图与动图、构建和发布流程，以及上方 Social Preview 配图，均由 AI 全程生成（**DeepSeek V4.1 Flash**）。
 
+> [!WARNING]
+> **免责声明**：本项目为非官方开源工具，与爱多分官方及其关联方无关，仅供学习交流与个人成绩查询使用。请勿用于商业用途、批量抓取或侵犯他人隐私；使用本工具产生的一切后果由使用者自行承担。详见[免责声明](#免责声明)。
+
 ## 效果预览
 
 | 输入准考证号 | 批量查询结果 |
@@ -40,7 +43,26 @@
 
 ## Quick Start（2 分钟上手）
 
-### 方式一：手机装 APK（免电脑）
+### 方式一：电脑版（下载即用）
+
+1. 打开 [Releases · 最新构建](https://github.com/Lonelycity100/eiduo-web/releases/latest)，下载 **`eiduo-web-pc.zip`**（[直接下载](https://github.com/Lonelycity100/eiduo-web/releases/latest/download/eiduo-web-pc.zip)）。
+2. 解压到任意目录；安装 [Node.js](https://nodejs.org/) 18 或更高版本（项目零依赖，**不需要** `npm install`）。
+3. Windows 双击 `eiduo-web/start.bat`；macOS / Linux 在 `eiduo-web` 目录执行：
+
+   ```bash
+   node server.js
+   ```
+
+4. 浏览器会自动打开 <http://127.0.0.1:8787>；没有自动打开就手动访问。按 `Ctrl+C` 停止服务。
+
+也可以直接克隆源码运行：`git clone https://github.com/Lonelycity100/eiduo-web.git && cd eiduo-web && node server.js`。端口被占用时先设置 `PORT` 再启动：
+
+```powershell
+set PORT=8788
+node server.js
+```
+
+### 方式二：手机装 APK（免电脑）
 
 1. 打开 [Releases · 最新构建](https://github.com/Lonelycity100/eiduo-web/releases/latest)。
 2. 下载并安装：
@@ -52,25 +74,13 @@
 - 新版本直接**覆盖安装**即可，无需卸载，本机数据与开关状态保留
 - App 内导出 CSV 会保存到手机的 `下载/爱多分成绩/` 目录
 
-### 方式二：电脑浏览器（约 2 分钟）
+### Release 文件一览
 
-1. 安装 [Node.js](https://nodejs.org/) 18 或更高版本（项目零依赖，**不需要** `npm install`）。
-2. 获取项目：`git clone https://github.com/Lonelycity100/eiduo-web.git`，或在仓库页面点 **Code → Download ZIP** 后解压。
-3. 进入项目目录，双击 `start.bat`；或在终端执行：
-
-   ```powershell
-   cd eiduo-web
-   node server.js
-   ```
-
-4. 浏览器会自动打开 <http://127.0.0.1:8787>；没有自动打开就手动访问。按 `Ctrl+C` 停止服务。
-
-端口被占用时可以换一个端口：
-
-```powershell
-set PORT=8788
-node server.js
-```
+| 文件 | 适用平台 | 说明 |
+| --- | --- | --- |
+| `eiduo-web-pc.zip` | Windows / macOS / Linux | 电脑版压缩包，解压后双击 `start.bat` 或运行 `node server.js`（需 Node.js 18+） |
+| `eiduo-arm64-v8a.apk` | Android 主流手机 | 独立安装包，免电脑，内嵌查询服务 |
+| `eiduo-armeabi-v7a.apk` | Android 老款 32 位手机 | 独立安装包，免电脑，内嵌查询服务 |
 
 ## 功能亮点
 
@@ -218,7 +228,7 @@ Content-Type: application/json
 
 ### 自动构建
 
-推送到 `main` 分支或手动触发 GitHub Actions 工作流 `Build Android APK` 即可构建，流程见 `.github/workflows/android.yml`：下载固定版本的 [digidem/nodejs-mobile](https://github.com/digidem/nodejs-mobile) Android 预编译包 → 用 JDK 17 + Android SDK 35/NDK 27 编译 → 用固定签名密钥签出两个 APK → 更新 `latest` Release。
+推送到 `main` 分支或手动触发 GitHub Actions 工作流 `Build Android APK` 即可构建，流程见 `.github/workflows/android.yml`：下载固定版本的 [digidem/nodejs-mobile](https://github.com/digidem/nodejs-mobile) Android 预编译包 → 用 JDK 17 + Android SDK 35/NDK 27 编译 → 用固定签名密钥签出两个 APK → 打包电脑版 `eiduo-web-pc.zip` 并对解压后的电脑版做启动冒烟测试 → 更新 `latest` Release（两个 APK + 电脑版压缩包）。
 
 签名密钥不入库，保存在 GitHub 仓库 Secrets 中：`ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`。本地备份在仓库目录之外的 `eiduo-signing-backup/`。
 
@@ -234,7 +244,7 @@ cd android
 ```text
 eiduo-web/
 ├─ server.js          本地服务：静态托管 + 登录 + 最新/指定考试接口
-├─ start.bat          Windows 一键启动
+├─ start.bat          Windows 一键启动（电脑版压缩包内同样包含）
 ├─ README.md
 ├─ public/
 │  ├─ index.html      查询与结果同页（考试 ID、排序、预先计算总分控件）
@@ -247,8 +257,17 @@ eiduo-web/
 ├─ android/           Android 壳工程（WebView + 内嵌 Node + CSV 原生保存）
 │  ├─ node-project/   壳的 Node 入口（main.js，复用 server.js）
 │  └─ app/            build.gradle、JNI/CMake、Java 源码、资源
-└─ .github/workflows/android.yml   自动构建并发布双 ABI APK
+└─ .github/workflows/android.yml   自动构建并发布双 ABI APK + 电脑版压缩包
 ```
+
+## 免责声明
+
+- **非官方项目**：本项目为个人开源项目，与爱多分及其运营方、关联方无任何隶属、合作或授权关系；相关商标与内容归其权利人所有。
+- **使用目的**：仅供学习、交流与个人成绩查询便利使用，不得用于商业用途、恶意批量查询、数据爬取或其他违法违规用途。
+- **数据来源**：成绩数据来自爱多分学生端接口，其准确性、完整性与可用性由原平台决定；因接口变更、验证码、风控或网络问题导致查询失败、数据偏差或服务中断，本项目不承担任何责任。
+- **隐私保护**：准考证号属于个人敏感信息，请仅查询本人或已获得明确授权的成绩，不得查询、传播他人成绩或个人信息。
+- **风险自负**：使用本工具产生的一切直接或间接后果（包括但不限于账号受限、数据偏差、设备或网络损失）均由使用者自行承担；请遵守相关法律法规及平台服务条款。
+- **侵权处理**：如权利人认为本项目内容侵犯其合法权益，请联系作者，我们将及时删除或调整相关内容。
 
 ## 注意
 
