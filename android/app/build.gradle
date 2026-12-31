@@ -1,0 +1,119 @@
+plugins {
+    id 'com.android.application'
+}
+
+def repoRoot = rootProject.projectDir.parentFile
+def keystorePath = System.getenv('ANDROID_KEYSTORE_PATH')
+
+// 把仓库根目录的 server.js、public/ 与壳入口组装成 APK 资源里的 nodejs-project/
+def syncNodeAssets = tasks.register('syncNodeAssets', Sync) {
+    into "${buildDir}/generated/nodeProjectAssets/nodejs-project"
+    from(new File(rootProject.projectDir, 'node-project')) {
+        include 'main.js', 'package.json'
+    }
+    from(new File(repoRoot, 'server.js'))
+    from(new File(repoRoot, 'public')) {
+        into 'public'
+        include 'index.html', 'app.js', 'style.css', 'favicon.svg'
+    }
+    doLast {
+        // 防止资源漏拷导致 APK 装好后 Node 起不来
+        ['main.js', 'package.json', 'server.js', 'public/index.html', 'public/app.js', 'public/style.css', 'public/favicon.svg'].each { name ->
+            if (!new File(destinationDir, name).isFile()) {
+                throw new GradleException("node asset missing after sync: ${name}")
+            }
+        }
+    }
+}
+
+// 所有任务（mergeAssets、lint、打包等）都要排在资源同步之后，避免隐式依赖校验失败
+tasks.configureEach { task ->
+    if (task.name != 'syncNodeAssets' && !task.name.startsWith('clean')) {
+        task.dependsOn(syncNodeAssets)
+    }
+}
+
+android {
+    namespace 'com.lonelycity.eiduo'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.lonelycity.eiduo'
+        minSdk 26
+        targetSdk 34
+        versionCode = (System.getenv('VERSION_CODE') ?: '1').toInteger()
+        versionName = (System.getenv('VERSION_NAME') ?: '1.0.1')
+        externalNativeBuild {
+            cmake {
+                arguments '-DANDROID_STL=c++_shared'
+                cppFlags '-std=c++20'
+            }
+        }
+    }
+
+    sourceSets {
+        main {
+            assets.srcDir "${buildDir}/generated/nodeProjectAssets"
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path 'CMakeLists.txt'
+            version '3.22.1'
+        }
+    }
+
+    signingConfigs {
+        release {
+            if (keystorePath) {
+                storeFile = file(keystorePath)
+                storeType = 'PKCS12'
+                storePassword = System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias = (System.getenv('ANDROID_KEY_ALIAS') ?: 'eiduo')
+                keyPassword = (System.getenv('ANDROID_KEY_PASSWORD') ?: System.getenv('ANDROID_KEYSTORE_PASSWORD'))
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            shrinkResources false
+            if (keystorePath) {
+                signingConfig signingConfigs.release
+            }
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    // 拆成 arm64-v8a 与 armeabi-v7a 两个独立 APK，不打通用包
+    splits {
+        abi {
+            enable true
+            reset()
+            include 'arm64-v8a', 'armeabi-v7a'
+            universalApk false
+        }
+    }
+
+    // 压缩 APK 内的 .so（安装时解压），显著减小安装包体积
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        buildConfig false
+    }
+}
+
+dependencies {
+    // 不依赖 AndroidX / 第三方库，壳只用系统 API
+}

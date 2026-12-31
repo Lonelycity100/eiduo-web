@@ -1,0 +1,151 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'server.js'
+      - 'public/**'
+      - 'android/**'
+      - '.github/workflows/android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-main
+  cancel-in-progress: false
+
+env:
+  NODEJS_MOBILE_TAG: v24.24.0-0
+  NODEJS_MOBILE_FILE: nodejs-mobile-android-24.24.0-0.zip
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install Android build dependencies
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "sdk.dir=$SDK_ROOT" > android/local.properties
+          echo "Android SDK: $SDK_ROOT"
+          SDKMANAGER="$(command -v sdkmanager || true)"
+          if [ -z "$SDKMANAGER" ]; then
+            SDKMANAGER="$(ls "$SDK_ROOT"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -n 1)"
+          fi
+          echo "sdkmanager: $SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          if ! "$SDKMANAGER" --install "platforms;android-35" "build-tools;35.0.0" "cmake;3.22.1" "ndk;27.0.12077973" > /tmp/sdkmanager.log 2>&1; then
+            tail -n 60 /tmp/sdkmanager.log
+            exit 1
+          fi
+
+      - name: Cache nodejs-mobile
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/eiduo-nodejs-mobile/${{ env.NODEJS_MOBILE_FILE }}
+          key: nodejs-mobile-${{ env.NODEJS_MOBILE_TAG }}
+
+      - name: Download nodejs-mobile
+        run: |
+          ZIP="$HOME/.cache/eiduo-nodejs-mobile/$NODEJS_MOBILE_FILE"
+          if [ ! -s "$ZIP" ]; then
+            mkdir -p "$(dirname "$ZIP")"
+            curl -fL --retry 5 --retry-all-errors --retry-delay 3 -o "$ZIP" \
+              "https://github.com/digidem/nodejs-mobile/releases/download/$NODEJS_MOBILE_TAG/$NODEJS_MOBILE_FILE"
+          fi
+          rm -rf /tmp/nodejs-mobile && mkdir -p /tmp/nodejs-mobile
+          unzip -q "$ZIP" -d /tmp/nodejs-mobile
+          rm -rf android/app/libnode && mkdir -p android/app/libnode
+          cp -r /tmp/nodejs-mobile/bin android/app/libnode/bin
+          cp -r /tmp/nodejs-mobile/include android/app/libnode/include
+          ls -lh android/app/libnode/bin/*/libnode.so
+          ls android/app/libnode/include/node/node.h
+
+      - name: Restore signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::缺少仓库 Secret ANDROID_KEYSTORE_BASE64，无法生成固定签名的安装包"
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/eiduo-release.p12"
+          ls -l "$RUNNER_TEMP/eiduo-release.p12"
+
+      - name: Build release APKs
+        working-directory: android
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ runner.temp }}/eiduo-release.p12
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VERSION_CODE: ${{ github.run_number }}
+          VERSION_NAME: 1.0.${{ github.run_number }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Verify APKs
+        working-directory: android
+        run: |
+          BT="$ANDROID_HOME/build-tools/35.0.0"
+          for f in app/build/outputs/apk/release/app-*-release.apk; do
+            echo "== $f =="
+            ls -lh "$f"
+            "$BT/apksigner" verify --verbose --print-certs "$f"
+            "$BT/aapt2" dump badging "$f" | grep -E "^package:|^sdkVersion:|^targetSdkVersion:|^native-code:" || true
+            unzip -v "$f" | grep -E "lib/.*\.so" || true
+          done
+
+      - name: Collect APKs
+        run: |
+          mkdir -p dist
+          cp android/app/build/outputs/apk/release/app-arm64-v8a-release.apk dist/eiduo-arm64-v8a.apk
+          cp android/app/build/outputs/apk/release/app-armeabi-v7a-release.apk dist/eiduo-armeabi-v7a.apk
+          ls -lh dist
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: eiduo-apk-${{ github.run_number }}
+          path: dist/*.apk
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Publish rolling latest release
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          NOTES=$(cat <<EOF
+          自动构建 #${RUN_NUMBER}（提交 ${GITHUB_SHA::7}，$(date -u '+%Y-%m-%d %H:%M UTC')）
+
+          - 绝大多数手机下载 **eiduo-arm64-v8a.apk**
+          - 较老的 32 位手机下载 **eiduo-armeabi-v7a.apk**
+          - 已安装过旧版的，直接下载新包覆盖安装即可，无需卸载
+          - 每次构建的签名和包名保持不变，版本号自动递增
+          EOF
+          )
+          if gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit latest --repo "$GITHUB_REPOSITORY" --title "最新构建" --notes "$NOTES"
+            gh release upload latest dist/eiduo-arm64-v8a.apk dist/eiduo-armeabi-v7a.apk --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create latest dist/eiduo-arm64-v8a.apk dist/eiduo-armeabi-v7a.apk \
+              --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "最新构建" --notes "$NOTES"
+          fi

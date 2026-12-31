@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f3f5fa">
+    <title>爱多分 · 准考证号查成绩</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+    <div class="bg-orb bg-orb--1" aria-hidden="true"></div>
+    <div class="bg-orb bg-orb--2" aria-hidden="true"></div>
+
+    <header class="topbar">
+        <div class="brand">
+            <span class="brand-mark" aria-hidden="true">分</span>
+            <span>爱多分成绩查询</span>
+        </div>
+        <div class="top-note">准考证号即密码 · 支持指定考试 ID</div>
+    </header>
+
+    <main class="page">
+        <section class="query-card card">
+            <div class="query-intro">
+                <h1>准考证号查成绩</h1>
+                <p>不用再输密码。每行一个准考证号，支持一次查询多人，自动去重。</p>
+                <ul class="query-facts">
+                    <li>默认查最新一次考试</li>
+                    <li>可填考试 ID 查指定考试</li>
+                    <li>总分 + 单科，可导出 CSV</li>
+                </ul>
+            </div>
+
+            <div class="query-form">
+                <div class="exam-field">
+                    <div class="field-head">
+                        <label for="examId">考试 ID <span class="optional">选填</span></label>
+                        <span class="mode-note" id="modeNote">留空则查询最新一次考试</span>
+                    </div>
+                    <div class="exam-input-row">
+                        <input id="examId" type="text" inputmode="numeric" autocomplete="off" maxlength="12"
+                               placeholder="留空查最新考试；填写后查指定考试，例如 60966" spellcheck="false">
+                        <button class="btn btn-ghost btn-small" id="clearExamBtn" type="button" hidden>清除</button>
+                    </div>
+                </div>
+
+                <label class="sr-only" for="tickets">准考证号</label>
+                <textarea id="tickets" rows="4" spellcheck="false"
+                          placeholder="12345678&#10;12345679&#10;12345680"></textarea>
+
+                <div class="query-bar">
+                    <button class="btn btn-primary" id="queryBtn" type="button">查询最新成绩</button>
+                    <button class="btn btn-ghost" id="clearBtn" type="button">清空</button>
+                    <span class="progress" id="progress" hidden></span>
+                    <button class="btn btn-ghost export-btn" id="exportBtn" type="button" disabled>导出 CSV</button>
+                </div>
+
+                <p class="query-hint">支持换行、空格、逗号分隔，单次最多 50 个；按 Ctrl + Enter 开始查询。<br>填写考试 ID 时，没有该场考试记录的号码不显示，也不导出。</p>
+            </div>
+        </section>
+
+        <section class="summary" id="summary" hidden></section>
+
+        <div class="results-toolbar" id="sortBar" hidden>
+            <label class="sort-field">
+                <span>排序</span>
+                <select id="sortSelect">
+                    <option value="input">输入顺序</option>
+                    <option value="ticket">准考证号由小到大</option>
+                    <option value="subject">单科成绩由高到低</option>
+                    <option value="total">总分由高到低</option>
+                </select>
+            </label>
+            <label class="sort-field" id="subjectField" hidden>
+                <span>科目</span>
+                <select id="subjectSelect">
+                    <option value="">暂无科目</option>
+                </select>
+            </label>
+            <span class="sort-note" id="sortNote"></span>
+            <label class="switch-field" title="官方总分尚未生成时，按已出科目分数预先求和（会标记已出科目数）">
+                <input class="switch-input" id="precomputeToggle" type="checkbox">
+                <span class="switch-track" aria-hidden="true"></span>
+                <span class="switch-text">预先计算总分</span>
+            </label>
+        </div>
+
+        <section class="results" id="results" aria-live="polite"></section>
+
+        <section class="empty-card card" id="empty">
+            <div class="empty-icon" aria-hidden="true">分</div>
+            <strong id="emptyTitle">还没有查询结果</strong>
+            <p id="emptyText">输入准考证号，查询每个人最新一次考试的总分和单科成绩。</p>
+        </section>
+
+        <p class="footnote">数据来自爱多分学生端。查询在本地服务中完成，不保存准考证号，也不写入日志。</p>
+    </main>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <script src="/app.js"></script>
+</body>
+</html>

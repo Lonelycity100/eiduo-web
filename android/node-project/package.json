@@ -1,0 +1,7 @@
+{
+  "name": "eiduo-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "description": "eiduo-web 的 Android 内嵌 Node 入口",
+  "main": "main.js"
+}
